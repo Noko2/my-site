@@ -20,7 +20,7 @@
   }
   :root[data-theme="dark"] { --bg: #151515; --fg: #f2f2f2; color-scheme: dark; }
   html, body { height: 100%; margin: 0; }
-  body { overflow-x: hidden; }
+  body { overflow-x: hidden; min-height: 100dvh; }
   body {
     display: flex;
     align-items: center;
@@ -40,7 +40,7 @@
   h1 {
     margin: 0;
     white-space: nowrap;
-    font-size: min(5rem, 11vw);
+    font-size: min(var(--fs, 5rem), 11vw);
     font-weight: 600;
     letter-spacing: -0.02em;
     line-height: 1.1;
@@ -50,6 +50,13 @@
   .combo { display: grid; grid-template-columns: repeat(3, 1fr); margin-top: 1.1rem; font-size: .85rem; font-weight: 600; font-variant-numeric: tabular-nums; }
   .combo span:nth-child(2) { text-align: center; }
   .combo span:nth-child(3) { text-align: right; }
+  @media (max-width: 600px) {
+    .stage { height: clamp(9rem, 38vw, 14rem); }
+    h1 { white-space: normal; text-align: center; font-size: min(var(--fs, 5rem), 17vw); line-height: 1.05; }
+    .combo { font-size: .8rem; }
+    .row { gap: .6rem; }
+    button { padding: .65rem 1rem; font-size: .95rem; }
+  }
   .bar {
     height: 10px;
     margin-top: .35rem;
@@ -82,6 +89,10 @@
     font-size: 1rem;
     font-weight: 600;
     padding: .65rem 1.25rem;
+    min-height: 44px;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+    user-select: none;
     border-radius: 999px;
     border: 2px solid var(--accent, var(--fg));
     background: var(--accent, var(--fg));
@@ -89,7 +100,7 @@
     cursor: pointer;
     transition: transform .15s ease;
   }
-  button:hover { transform: translateY(-2px); }
+  @media (hover: hover) { button:hover { transform: translateY(-2px); } }
   button:active { transform: translateY(0); }
   .ghost { background: transparent; color: var(--fg); border-color: var(--accent, var(--fg)); }
   button:focus-visible { outline: 3px solid var(--fg); outline-offset: 3px; }
@@ -349,25 +360,36 @@
     osc.stop(now + 3.3);
     osc2.stop(now + 3.3);
   }
+  // Phones only allow sound after a touch, so this is also run on touchend/click/keydown.
+  function ensureAudio() {
+    if (!audioCtx) {
+      var AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      audioCtx = new AC();
+      master = audioCtx.createDynamicsCompressor(); // keeps fast spamming from clipping
+      var out = audioCtx.createGain();
+      out.gain.value = 0.55; // overall volume
+      master.connect(out);
+      out.connect(audioCtx.destination);
+      reverb = audioCtx.createConvolver();
+      reverb.buffer = makeReverb(audioCtx, 3.5);
+      var wet = audioCtx.createGain();
+      wet.gain.value = 0.8;
+      reverb.connect(wet);
+      wet.connect(master);
+    }
+    if (!audioCtx) return false;
+    // iPhone: let Web Audio play even when the silent switch is on
+    try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (err) {}
+    if (audioCtx.state !== 'running') audioCtx.resume();
+    return true;
+  }
+  ['touchend', 'click', 'keydown'].forEach(function (ev) {
+    document.addEventListener(ev, function () { try { ensureAudio(); } catch (err) {} }, { passive: true });
+  });
   function playSound() {
     try {
-      if (!audioCtx) {
-        var AC = window.AudioContext || window.webkitAudioContext;
-        if (!AC) return;
-        audioCtx = new AC();
-        master = audioCtx.createDynamicsCompressor(); // keeps fast spamming from clipping
-        var out = audioCtx.createGain();
-        out.gain.value = 0.55; // overall volume
-        master.connect(out);
-        out.connect(audioCtx.destination);
-        reverb = audioCtx.createConvolver();
-        reverb.buffer = makeReverb(audioCtx, 3.5);
-        var wet = audioCtx.createGain();
-        wet.gain.value = 0.8;
-        reverb.connect(wet);
-        wet.connect(master);
-      }
-      if (audioCtx.state === 'suspended') audioCtx.resume();
+      if (!ensureAudio()) return;
       var now = audioCtx.currentTime;
       floatNote(now);
       var r = 0.92 + Math.random() * 0.16; // tiny random variation so it never sounds robotic
@@ -459,7 +481,7 @@
     var t = document.getElementById('title');
     t.style.fontFamily = fonts[lastF];
     var rem = 3 + Math.random() * 4;
-    t.style.fontSize = 'min(' + rem.toFixed(2) + 'rem, 11vw)';
+    t.style.setProperty('--fs', rem.toFixed(2) + 'rem');
   });
 </script>
 </body>
