@@ -360,6 +360,20 @@
     osc.stop(now + 3.3);
     osc2.stop(now + 3.3);
   }
+  // A tiny silent WAV, built in code, used to wake up audio on older iPhones.
+  function silentWavUri() {
+    var n = 800, buf = new ArrayBuffer(44 + n), v = new DataView(buf), i;
+    function str(o, t) { for (var k = 0; k < t.length; k++) v.setUint8(o + k, t.charCodeAt(k)); }
+    str(0, 'RIFF'); v.setUint32(4, 36 + n, true); str(8, 'WAVE'); str(12, 'fmt ');
+    v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+    v.setUint32(24, 8000, true); v.setUint32(28, 8000, true); v.setUint16(32, 1, true); v.setUint16(34, 8, true);
+    str(36, 'data'); v.setUint32(40, n, true);
+    for (i = 0; i < n; i++) v.setUint8(44 + i, 128);
+    var bytes = new Uint8Array(buf), bin = '';
+    for (i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+    return 'data:audio/wav;base64,' + btoa(bin);
+  }
+  var unlocked = false;
   // Phones only allow sound after a touch, so this is also run on touchend/click/keydown.
   function ensureAudio() {
     if (!audioCtx) {
@@ -379,6 +393,25 @@
       wet.connect(master);
     }
     if (!audioCtx) return false;
+    if (!unlocked) {
+      unlocked = true;
+      // play one silent sample inside the touch, which fully unlocks audio on iOS
+      var sb = audioCtx.createBuffer(1, 1, 22050);
+      var ss = audioCtx.createBufferSource();
+      ss.buffer = sb;
+      ss.connect(audioCtx.destination);
+      ss.start(0);
+      // older iPhones: a silent looping <audio> makes the page count as media, so the silent switch doesn't mute it
+      if (!navigator.audioSession) {
+        try {
+          var ka = new Audio(silentWavUri());
+          ka.loop = true;
+          ka.setAttribute('playsinline', '');
+          var pr = ka.play();
+          if (pr && pr.catch) pr.catch(function () {});
+        } catch (err) {}
+      }
+    }
     // iPhone: let Web Audio play even when the silent switch is on
     try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (err) {}
     if (audioCtx.state !== 'running') audioCtx.resume();
@@ -390,6 +423,13 @@
   function playSound() {
     try {
       if (!ensureAudio()) return;
+      if (audioCtx.state === 'running') { playNow(); return; }
+      // phones: wait until the audio engine has really started, then play
+      audioCtx.resume().then(function () { if (audioCtx.state === 'running') playNow(); }).catch(function () {});
+    } catch (err) { /* sound is optional */ }
+  }
+  function playNow() {
+    try {
       var now = audioCtx.currentTime;
       floatNote(now);
       var r = 0.92 + Math.random() * 0.16; // tiny random variation so it never sounds robotic
