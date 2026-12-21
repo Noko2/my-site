@@ -45,9 +45,11 @@
     letter-spacing: -0.02em;
     line-height: 1.1;
   }
-  .row { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
-  .count { font-weight: 600; font-variant-numeric: tabular-nums; }
-  .combo { margin-top: 1.1rem; font-size: .85rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .row { display: flex; align-items: center; justify-content: flex-end; gap: 1rem; }
+  
+  .combo { display: grid; grid-template-columns: repeat(3, 1fr); margin-top: 1.1rem; font-size: .85rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .combo span:nth-child(2) { text-align: center; }
+  .combo span:nth-child(3) { text-align: right; }
   .bar {
     height: 10px;
     margin-top: .35rem;
@@ -89,6 +91,7 @@
   }
   button:hover { transform: translateY(-2px); }
   button:active { transform: translateY(0); }
+  .ghost { background: transparent; color: var(--fg); border-color: var(--accent, var(--fg)); }
   button:focus-visible { outline: 3px solid var(--fg); outline-offset: 3px; }
 </style>
 </head>
@@ -96,25 +99,57 @@
   <div class="wrap">
     <div class="stage"><h1 id="title">Hello, World!</h1></div>
     <div class="row">
-      <span class="count" id="count">Shuffles: 0</span>
+      
+      <button id="darkmode" class="ghost" type="button" aria-pressed="false">Dark mode: Off</button>
       <button id="shuffle" type="button">Shuffle style</button>
     </div>
-    <div class="combo" id="combo">Combo x0</div>
+    <div class="combo"><span id="count">Shuffles: 0</span><span id="combo">Combo x0</span><span id="best">Best: x0</span></div>
     <div class="bar"><div class="fill" id="fill"></div></div>
   </div>
 <script>
-  var palettes = [
-    { bg: '#fdf6e3', fg: '#073642', accent: '#cb4b16' },
-    { bg: '#1e1e2e', fg: '#cdd6f4', accent: '#f5c2e7' },
-    { bg: '#0f2a2e', fg: '#e8f6f3', accent: '#ffb703' },
-    { bg: '#fff1e6', fg: '#3d2c2e', accent: '#e63946' },
-    { bg: '#14213d', fg: '#f1faee', accent: '#fca311' },
-    { bg: '#f1f7ed', fg: '#243e36', accent: '#7ca982' },
-    { bg: '#2b2d42', fg: '#edf2f4', accent: '#ef476f' },
-    { bg: '#fefae0', fg: '#283618', accent: '#bc6c25' },
-    { bg: '#10002b', fg: '#e0aaff', accent: '#ff9e00' },
-    { bg: '#e9f5f9', fg: '#1b3a4b', accent: '#ee6c4d' }
-  ];
+  // Palettes are generated from ranges, not a saved list, so there are endless combinations.
+  function rnd(a, b) { return a + Math.random() * (b - a); }
+  function hslToHex(h, s, l) {
+    h = ((h % 360) + 360) % 360; s /= 100; l /= 100;
+    var a = s * Math.min(l, 1 - l);
+    function f(n) {
+      var k = (n + h / 30) % 12;
+      var c = l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1));
+      return ('0' + Math.round(c * 255).toString(16)).slice(-2);
+    }
+    return '#' + f(0) + f(8) + f(4);
+  }
+  function contrast(hexA, hexB) {
+    function L(c) {
+      c = c.map(function (v) { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); });
+      return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+    }
+    var a = L(hexToRgb(hexA)), b = L(hexToRgb(hexB));
+    return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+  }
+  // Accent hue offsets from the base hue: analogous, split-complement, triad, complement...
+  var HARMONY = [30, 60, 120, 150, 180, 210, 240];
+  var lastHue = 0;
+  // Ranges are [min, max] in HSL: bs/bl = background saturation/lightness, fs/fl = text, as/al = accent.
+  var RANGES = {
+    light: { bs: [25, 65], bl: [91, 96], fs: [25, 45], fl: [12, 22], as: [55, 85], al: [36, 50], need: 7 },
+    dark:  { bs: [25, 55], bl: [8, 16],  fs: [10, 30], fl: [86, 94], as: [60, 90], al: [62, 74], need: 7 },
+    soft:  { bs: [10, 28], bl: [9, 15],  fs: [8, 20],  fl: [68, 78], as: [28, 48], al: [62, 72], need: 5.5 }
+  };
+  function makePalette(kind) {
+    var R = RANGES[kind], h, n = 0;
+    do { h = rnd(0, 360); n++; } while (Math.abs(((h - lastHue + 540) % 360) - 180) < 35 && n < 20);
+    lastHue = h;
+    var ah = h + HARMONY[Math.floor(Math.random() * HARMONY.length)] + rnd(-12, 12);
+    var bg, fg, ac, tries = 0;
+    do {
+      bg = hslToHex(h + rnd(-6, 6), rnd(R.bs[0], R.bs[1]), rnd(R.bl[0], R.bl[1]));
+      fg = hslToHex(h + rnd(-10, 10), rnd(R.fs[0], R.fs[1]), rnd(R.fl[0], R.fl[1]));
+      ac = hslToHex(ah, rnd(R.as[0], R.as[1]), rnd(R.al[0], R.al[1]));
+      tries++;
+    } while ((contrast(fg, bg) < R.need || contrast(ac, bg) < 4.5) && tries < 30);
+    return { bg: bg, fg: fg, accent: ac, dark: kind !== 'light' };
+  }
   var fonts = [
     "'Playfair Display', Georgia, serif",
     "'Pacifico', 'Brush Script MT', cursive",
@@ -125,21 +160,124 @@
     "'Caveat', 'Comic Sans MS', cursive",
     "Georgia, 'Times New Roman', serif"
   ];
-  var lastP = -1, lastF = -1;
+  var lastP = null, lastF = -1; // lastP: the most recent palette
+
+  // --- smooth color blending (so fast clicking doesn't flash) ---
+  var root = document.documentElement;
+  var cur = null, blend = null, lastClick = 0;
+  function hexToRgb(h) {
+    h = h.trim().replace('#', '');
+    if (h.length === 3) h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2];
+    return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)];
+  }
+  function lum(c) { return (0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]) / 255; }
+  function readCur() {
+    var cs = getComputedStyle(root);
+    var fg = hexToRgb(cs.getPropertyValue('--fg'));
+    return { bg: hexToRgb(cs.getPropertyValue('--bg')), fg: fg, accent: fg };
+  }
+  function mix(a, b, k) {
+    return [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k];
+  }
+  function css(c) {
+    return 'rgb(' + Math.round(c[0]) + ',' + Math.round(c[1]) + ',' + Math.round(c[2]) + ')';
+  }
+  function paint(c) {
+    root.style.setProperty('--bg', css(c.bg));
+    root.style.setProperty('--fg', css(c.fg));
+    root.style.setProperty('--accent', css(c.accent));
+  }
+  function startBlend(p) {
+    if (!cur) cur = readCur();
+    root.style.colorScheme = 'normal';
+    // always start from the colors currently on screen, even mid-blend
+    blend = {
+      from: cur,
+      to: { bg: hexToRgb(p.bg), fg: hexToRgb(p.fg), accent: hexToRgb(p.accent) },
+      start: performance.now(),
+      dur: 280
+    };
+  }
+  function stepBlend(t) {
+    if (!blend) return;
+    var k = Math.min(1, Math.max(0, (t - blend.start) / blend.dur));
+    var e = 1 - (1 - k) * (1 - k);
+    cur = {
+      bg: mix(blend.from.bg, blend.to.bg, e),
+      fg: mix(blend.from.fg, blend.to.fg, e),
+      accent: mix(blend.from.accent, blend.to.accent, e)
+    };
+    paint(cur);
+    if (k >= 1) blend = null;
+  }
+  // When clicking fast, stay within light or dark palettes so the screen never strobes.
+  function pickPalette() {
+    var now = performance.now();
+    var rapid = lastP && now - lastClick < 700;
+    lastClick = now;
+    var kind;
+    if (darkMode) kind = 'soft';
+    else if (rapid) kind = lastP.dark ? 'dark' : 'light'; // same family when clicking fast
+    else kind = Math.random() < 0.5 ? 'light' : 'dark';
+    return makePalette(kind);
+  }
   function pick(list, last) {
     var i;
     do { i = Math.floor(Math.random() * list.length); } while (i === last && list.length > 1);
     return i;
   }
-  var count = 0, combo = 0, meter = 0, lastT = 0;
+  var count = 0, combo = 0, meter = 0, lastT = 0, best = 0, darkMode = false;
   var GAIN = 18, DRAIN = 9; // percent added per click, percent drained per second
   var countEl = document.getElementById('count');
   var comboEl = document.getElementById('combo');
   var fillEl = document.getElementById('fill');
   var btn = document.getElementById('shuffle');
+  var bestEl = document.getElementById('best');
+
+  // --- remember totals between visits (stored in this browser) ---
+  var STORE_KEY = 'hello-shuffle-stats';
+  function saveStats() {
+    try { localStorage.setItem(STORE_KEY, JSON.stringify({ count: count, best: best, dark: darkMode })); } catch (err) { /* storage unavailable */ }
+  }
+  try {
+    var saved = JSON.parse(localStorage.getItem(STORE_KEY));
+    if (saved && saved.count >= 0) count = Math.floor(saved.count) || 0;
+    if (saved && saved.best >= 0) best = Math.floor(saved.best) || 0;
+    if (saved && saved.dark === true) darkMode = true;
+  } catch (err) { /* nothing saved yet, or storage unavailable */ }
+
+  // --- dark mode: only soft, low-contrast dark palettes ---
+  var darkBtn = document.getElementById('darkmode');
+  function syncDarkBtn() {
+    darkBtn.textContent = 'Dark mode: ' + (darkMode ? 'On' : 'Off');
+    darkBtn.setAttribute('aria-pressed', darkMode ? 'true' : 'false');
+  }
+  if (darkMode) {
+    // restore dark colors right away (no fade) so the page doesn't flash light on load
+    lastP = pickPalette();
+    var q = lastP;
+    cur = { bg: hexToRgb(q.bg), fg: hexToRgb(q.fg), accent: hexToRgb(q.accent) };
+    root.style.colorScheme = 'normal';
+    paint(cur);
+    lastClick = 0;
+  }
+  syncDarkBtn();
+  darkBtn.addEventListener('click', function () {
+    darkMode = !darkMode;
+    syncDarkBtn();
+    if (darkMode) {
+      lastClick = 0;
+      lastP = pickPalette();
+      lastClick = 0;
+      startBlend(lastP);
+    }
+    saveStats();
+  });
+  render();
   function render() {
     countEl.textContent = 'Shuffles: ' + count;
     comboEl.textContent = 'Combo x' + combo;
+    bestEl.textContent = 'Best: x' + best;
     fillEl.style.width = meter + '%';
   }
   function floatUp(e) {
@@ -156,16 +294,149 @@
     s.addEventListener('animationend', function () { s.remove(); });
     document.body.appendChild(s);
   }
+  // --- click sound (generated in the browser, no audio files) ---
+  var audioCtx = null, master = null, reverb = null, noteIdx = 5;
+  var NOTES = [0, 2, 4, 7, 9, 12, 14, 16, 19, 21, 24]; // C major pentatonic over two octaves
+  function makeReverb(ctx, seconds) {
+    var len = Math.floor(ctx.sampleRate * seconds);
+    var buf = ctx.createBuffer(2, len, ctx.sampleRate);
+    for (var c = 0; c < 2; c++) {
+      var d = buf.getChannelData(c);
+      for (var i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 3);
+    }
+    return buf;
+  }
+  // A soft, piano-like note that drifts up or down the scale a step or two at a time,
+  // so repeated clicks wander through a gentle, never-repeating melody.
+  function floatNote(now) {
+    var steps = [-2, -1, 1, 2];
+    var step = steps[Math.floor(Math.random() * steps.length)];
+    var next = noteIdx + step;
+    if (next < 1 || next > 9) next = noteIdx - step;
+    noteIdx = next;
+    var freq = 261.63 * Math.pow(2, NOTES[noteIdx] / 12);
+
+    var osc = audioCtx.createOscillator();
+    var osc2 = audioCtx.createOscillator();
+    var h = audioCtx.createGain();
+    var lp = audioCtx.createBiquadFilter();
+    var g = audioCtx.createGain();
+    osc.type = 'sine';
+    osc.frequency.value = freq;
+    osc2.type = 'triangle';
+    osc2.frequency.value = freq * 2;
+    h.gain.value = 0.2;
+    lp.type = 'lowpass';
+    lp.frequency.value = 1800;
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.exponentialRampToValueAtTime(0.13, now + 0.015);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 3.2);
+    osc.connect(lp);
+    osc2.connect(h);
+    h.connect(lp);
+    lp.connect(g);
+    var tail = g;
+    if (audioCtx.createStereoPanner) {
+      var pan = audioCtx.createStereoPanner();
+      pan.pan.value = Math.random() * 0.8 - 0.4;
+      g.connect(pan);
+      tail = pan;
+    }
+    tail.connect(master);
+    tail.connect(reverb);
+    osc.start(now);
+    osc2.start(now);
+    osc.stop(now + 3.3);
+    osc2.stop(now + 3.3);
+  }
+  function playSound() {
+    try {
+      if (!audioCtx) {
+        var AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC) return;
+        audioCtx = new AC();
+        master = audioCtx.createDynamicsCompressor(); // keeps fast spamming from clipping
+        var out = audioCtx.createGain();
+        out.gain.value = 0.55; // overall volume
+        master.connect(out);
+        out.connect(audioCtx.destination);
+        reverb = audioCtx.createConvolver();
+        reverb.buffer = makeReverb(audioCtx, 3.5);
+        var wet = audioCtx.createGain();
+        wet.gain.value = 0.8;
+        reverb.connect(wet);
+        wet.connect(master);
+      }
+      if (audioCtx.state === 'suspended') audioCtx.resume();
+      var now = audioCtx.currentTime;
+      floatNote(now);
+      var r = 0.92 + Math.random() * 0.16; // tiny random variation so it never sounds robotic
+
+      // 1) the "thock": a low, round knock
+      var body = audioCtx.createOscillator();
+      var bodyGain = audioCtx.createGain();
+      body.type = 'sine';
+      body.frequency.setValueAtTime(230 * r, now);
+      body.frequency.exponentialRampToValueAtTime(120 * r, now + 0.08);
+      bodyGain.gain.setValueAtTime(0.0001, now);
+      bodyGain.gain.exponentialRampToValueAtTime(0.22, now + 0.004);
+      bodyGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.17);
+      body.connect(bodyGain);
+      bodyGain.connect(master);
+      body.start(now);
+      body.stop(now + 0.2);
+
+      // 2) the key "knock": a short, muffled burst of noise
+      var len = Math.floor(audioCtx.sampleRate * 0.05);
+      var buf = audioCtx.createBuffer(1, len, audioCtx.sampleRate);
+      var d = buf.getChannelData(0);
+      for (var i = 0; i < len; i++) {
+        var f = 1 - i / len;
+        d[i] = (Math.random() * 2 - 1) * f * f;
+      }
+      var src = audioCtx.createBufferSource();
+      var lp = audioCtx.createBiquadFilter();
+      var ng = audioCtx.createGain();
+      lp.type = 'lowpass';
+      lp.frequency.value = 1100 * r;
+      lp.Q.value = 0.7;
+      ng.gain.value = 0.12;
+      src.buffer = buf;
+      src.connect(lp);
+      lp.connect(ng);
+      ng.connect(master);
+      src.start(now);
+
+      // 3) a small bubble "pop": a quick upward sweep, kept quiet
+      var pop = audioCtx.createOscillator();
+      var popGain = audioCtx.createGain();
+      var t0 = now + 0.012;
+      pop.type = 'sine';
+      pop.frequency.setValueAtTime(420 * r, t0);
+      pop.frequency.exponentialRampToValueAtTime(1000 * r, t0 + 0.05);
+      popGain.gain.setValueAtTime(0.0001, t0);
+      popGain.gain.exponentialRampToValueAtTime(0.05, t0 + 0.006);
+      popGain.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.1);
+      pop.connect(popGain);
+      popGain.connect(master);
+      pop.start(t0);
+      pop.stop(t0 + 0.12);
+    } catch (err) { /* sound is optional; ignore any audio errors */ }
+  }
   function onShuffle(e) {
     count++;
     combo = meter > 0 ? combo + 1 : 1;
+    if (combo > best) best = combo;
     meter = Math.min(100, meter + GAIN);
+    playSound();
     floatUp(e);
+    saveStats();
     render();
   }
   function tick(t) {
     var dt = lastT ? (t - lastT) / 1000 : 0;
     lastT = t;
+    stepBlend(t);
     if (meter > 0) {
       meter = Math.max(0, meter - DRAIN * dt);
       if (meter === 0) combo = 0;
@@ -177,14 +448,14 @@
 
   document.getElementById('shuffle').addEventListener('click', function (e) {
     onShuffle(e);
-    lastP = pick(palettes, lastP);
+    lastP = pickPalette();
     lastF = pick(fonts, lastF);
-    var p = palettes[lastP];
+    var p = lastP;
     var root = document.documentElement;
-    root.style.setProperty('--bg', p.bg);
-    root.style.setProperty('--fg', p.fg);
-    root.style.setProperty('--accent', p.accent);
-    root.style.colorScheme = 'normal';
+    startBlend(p);
+    
+    
+    
     var t = document.getElementById('title');
     t.style.fontFamily = fonts[lastF];
     var rem = 3 + Math.random() * 4;
