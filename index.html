@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Hello World</title>
+<meta name="claude:search" content="A minimal web page that displays the words Hello, World! centered on the screen, with a button below it on the right. Clicking the button shuffles the colors, font and text size into random pleasing combinations, adds to a shuffle counter, shows a floating +1, and fills a combo bar that slowly drains. Light and dark themes by default.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@700&family=Pacifico&family=Space+Mono:wght@700&family=Bebas+Neue&family=Lobster&family=Inter:wght@700&family=Caveat:wght@700&display=swap">
+<style>
+  :root {
+    --bg: #fafafa;
+    --fg: #1a1a1a;
+    box-sizing: border-box;
+    padding-top: env(safe-area-inset-top, 0px);
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) { --bg: #151515; --fg: #f2f2f2; color-scheme: dark; }
+  }
+  :root[data-theme="dark"] { --bg: #151515; --fg: #f2f2f2; color-scheme: dark; }
+  html, body { height: 100%; margin: 0; }
+  body { overflow-x: hidden; }
+  body {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--bg);
+    color: var(--fg);
+    font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  .wrap { width: min(36rem, 92vw); }
+  .stage {
+    height: 8.5rem;
+    margin-bottom: .75rem;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  h1 {
+    margin: 0;
+    white-space: nowrap;
+    font-size: min(5rem, 11vw);
+    font-weight: 600;
+    letter-spacing: -0.02em;
+    line-height: 1.1;
+  }
+  .row { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+  .count { font-weight: 600; font-variant-numeric: tabular-nums; }
+  .combo { margin-top: 1.1rem; font-size: .85rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .bar {
+    height: 10px;
+    margin-top: .35rem;
+    border-radius: 999px;
+    overflow: hidden;
+    background: color-mix(in srgb, var(--fg) 18%, transparent);
+  }
+  .fill { height: 100%; width: 0; background: var(--accent, var(--fg)); }
+  .plus {
+    position: fixed;
+    z-index: 10;
+    font-size: 1.6rem;
+    font-weight: 700;
+    color: var(--accent, var(--fg));
+    pointer-events: none;
+    animation: floatup 10.9s linear forwards;
+  }
+  @keyframes floatup {
+    from { opacity: 1; transform: translate(-50%, 0); }
+    70% { opacity: 1; }
+    to { opacity: 0; transform: translate(-50%, calc(var(--dist, 70px) * -1)); }
+  }
+  @keyframes fadeonly {
+    from { opacity: 1; transform: translate(-50%, 0); }
+    to { opacity: 0; transform: translate(-50%, 0); }
+  }
+  @media (prefers-reduced-motion: reduce) { .plus { animation-name: fadeonly; animation-duration: 2s; } }
+  button {
+    font: inherit;
+    font-size: 1rem;
+    font-weight: 600;
+    padding: .65rem 1.25rem;
+    border-radius: 999px;
+    border: 2px solid var(--accent, var(--fg));
+    background: var(--accent, var(--fg));
+    color: var(--bg);
+    cursor: pointer;
+    transition: transform .15s ease;
+  }
+  button:hover { transform: translateY(-2px); }
+  button:active { transform: translateY(0); }
+  button:focus-visible { outline: 3px solid var(--fg); outline-offset: 3px; }
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="stage"><h1 id="title">Hello, World!</h1></div>
+    <div class="row">
+      <span class="count" id="count">Shuffles: 0</span>
+      <button id="shuffle" type="button">Shuffle style</button>
+    </div>
+    <div class="combo" id="combo">Combo x0</div>
+    <div class="bar"><div class="fill" id="fill"></div></div>
+  </div>
+<script>
+  var palettes = [
+    { bg: '#fdf6e3', fg: '#073642', accent: '#cb4b16' },
+    { bg: '#1e1e2e', fg: '#cdd6f4', accent: '#f5c2e7' },
+    { bg: '#0f2a2e', fg: '#e8f6f3', accent: '#ffb703' },
+    { bg: '#fff1e6', fg: '#3d2c2e', accent: '#e63946' },
+    { bg: '#14213d', fg: '#f1faee', accent: '#fca311' },
+    { bg: '#f1f7ed', fg: '#243e36', accent: '#7ca982' },
+    { bg: '#2b2d42', fg: '#edf2f4', accent: '#ef476f' },
+    { bg: '#fefae0', fg: '#283618', accent: '#bc6c25' },
+    { bg: '#10002b', fg: '#e0aaff', accent: '#ff9e00' },
+    { bg: '#e9f5f9', fg: '#1b3a4b', accent: '#ee6c4d' }
+  ];
+  var fonts = [
+    "'Playfair Display', Georgia, serif",
+    "'Pacifico', 'Brush Script MT', cursive",
+    "'Space Mono', 'Courier New', monospace",
+    "'Bebas Neue', Impact, sans-serif",
+    "'Lobster', 'Brush Script MT', cursive",
+    "'Inter', system-ui, sans-serif",
+    "'Caveat', 'Comic Sans MS', cursive",
+    "Georgia, 'Times New Roman', serif"
+  ];
+  var lastP = -1, lastF = -1;
+  function pick(list, last) {
+    var i;
+    do { i = Math.floor(Math.random() * list.length); } while (i === last && list.length > 1);
+    return i;
+  }
+  var count = 0, combo = 0, meter = 0, lastT = 0;
+  var GAIN = 18, DRAIN = 9; // percent added per click, percent drained per second
+  var countEl = document.getElementById('count');
+  var comboEl = document.getElementById('combo');
+  var fillEl = document.getElementById('fill');
+  var btn = document.getElementById('shuffle');
+  function render() {
+    countEl.textContent = 'Shuffles: ' + count;
+    comboEl.textContent = 'Combo x' + combo;
+    fillEl.style.width = meter + '%';
+  }
+  function floatUp(e) {
+    var r = btn.getBoundingClientRect();
+    var x = e.detail ? e.clientX : r.left + r.width / 2;
+    var y = e.detail ? e.clientY : r.top;
+    var s = document.createElement('div');
+    s.className = 'plus';
+    s.textContent = '+1';
+    var speed = 60 * (1 + (Math.min(combo, 30) - 1) * 0.35); // px per second, faster with combo
+    s.style.setProperty('--dist', (speed * 10.9) + 'px');
+    s.style.left = (x + (Math.random() * 30 - 15)) + 'px';
+    s.style.top = (y - 10) + 'px';
+    s.addEventListener('animationend', function () { s.remove(); });
+    document.body.appendChild(s);
+  }
+  function onShuffle(e) {
+    count++;
+    combo = meter > 0 ? combo + 1 : 1;
+    meter = Math.min(100, meter + GAIN);
+    floatUp(e);
+    render();
+  }
+  function tick(t) {
+    var dt = lastT ? (t - lastT) / 1000 : 0;
+    lastT = t;
+    if (meter > 0) {
+      meter = Math.max(0, meter - DRAIN * dt);
+      if (meter === 0) combo = 0;
+      render();
+    }
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+
+  document.getElementById('shuffle').addEventListener('click', function (e) {
+    onShuffle(e);
+    lastP = pick(palettes, lastP);
+    lastF = pick(fonts, lastF);
+    var p = palettes[lastP];
+    var root = document.documentElement;
+    root.style.setProperty('--bg', p.bg);
+    root.style.setProperty('--fg', p.fg);
+    root.style.setProperty('--accent', p.accent);
+    root.style.colorScheme = 'normal';
+    var t = document.getElementById('title');
+    t.style.fontFamily = fonts[lastF];
+    var rem = 3 + Math.random() * 4;
+    t.style.fontSize = 'min(' + rem.toFixed(2) + 'rem, 11vw)';
+  });
+</script>
+</body>
+</html>
